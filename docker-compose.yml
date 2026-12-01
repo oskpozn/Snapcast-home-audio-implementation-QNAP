@@ -52,7 +52,7 @@ services:
       - ./docker/mopidy/iris:/var/lib/mopidy/iris
       - ./docker/mopidy/m3u:/var/lib/mopidy/m3u
       - ./docker/mopidy/config/mopidy.conf:/config/mopidy.conf
-      - ${MUSIC_DIR:-./data/music}:/var/lib/mopidy/media
+      - ${MUSIC_DIR:-./data/music}:/var/lib/mopidy/music
       - ${PIPES_DIR:-./docker/pipes}:/tmp
     command: >
       mopidy
@@ -93,6 +93,23 @@ services:
     depends_on:
       - snapserver
     restart: unless-stopped
+
+  # --- Spotifyd (Spotify Connect -> /tmp/spotifyFifo) ---
+  spotifyd:
+    build:
+      context: ./docker/spotifyd_docker
+      dockerfile: Dockerfile
+    container_name: spotifyd
+    network_mode: host
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    volumes:
+      - ${PIPES_DIR:-./docker/pipes}:/tmp
+      - ./docker/spotifyd/config/spotifyd.conf:/etc/spotifyd.conf:ro
+    depends_on:
+      - snapserver
+    restart: always
 
   # --- myMPD (Lightweight Radio / MPD Web Frontend) ---
   mympd:
