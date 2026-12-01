@@ -1,0 +1,15 @@
+.env
+docker/pipes/*
+!docker/pipes/.gitkeep
+docker/snapserver/snapweb/*
+!docker/snapserver/snapweb/.gitkeep
+docker/mopidy/iris/*
+!docker/mopidy/iris/.gitkeep
+docker/mopidy/m3u/*
+!docker/mopidy/m3u/.gitkeep
+docker/mympd/work/*
+!docker/mympd/work/.gitkeep
+docker/mympd/cache/*
+!docker/mympd/cache/.gitkeep
+data/music/*
+!data/music/.gitkeep

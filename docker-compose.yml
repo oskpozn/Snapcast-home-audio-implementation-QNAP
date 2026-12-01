@@ -1,0 +1,107 @@
+services:
+  # --- Snapserver (Multi-Room Audio Distributor) ---
+  snapserver:
+    image: jaedb/snapserver
+    container_name: snapserver
+    user: "0:0"
+    network_mode: host
+    environment:
+      - TZ=${TZ:-Europe/Warsaw}
+    volumes:
+      - ${PIPES_DIR:-./docker/pipes}:/tmp
+      - ./docker/snapserver/config/snapserver.conf:/etc/snapserver.conf
+      - ./docker/snapserver/config/snapserver.json:/root/.config/snapserver/server.json
+      - ./docker/snapserver/snapweb:/usr/share/snapserver/snapweb
+    depends_on:
+      mopidy:
+        condition: service_healthy
+    entrypoint:
+      - sh
+      - -c
+      - |
+        if [ ! -f /usr/share/snapserver/snapweb/index.html ] || grep -q "Placeholder" /usr/share/snapserver/snapweb/index.html; then
+          echo "Downloading latest Snapweb UI..."
+          apt-get update && apt-get install -y wget unzip
+          wget -q https://github.com/badaix/snapweb/releases/latest/download/snapweb.zip -O /tmp/snapweb.zip
+          find /usr/share/snapserver/snapweb -mindepth 1 ! -name '.gitkeep' -delete
+          unzip -o /tmp/snapweb.zip -d /usr/share/snapserver/snapweb
+          rm -f /tmp/snapweb.zip
+        fi
+        exec /usr/bin/snapserver
+    restart: unless-stopped
+
+  # --- Mopidy + Iris (Music Player / MPD / TuneIn / RadioBrowser) ---
+  mopidy:
+    image: jaedb/iris
+    container_name: mopidy
+    user: "0:0"
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    environment:
+      - PIP_PACKAGES=Mopidy-YTMusic Mopidy-Tidal Mopidy-SoundCloud Mopidy-MusicBox-Webclient Mopidy-TuneIn Mopidy-ALSAMixer Mopidy-MPD Mopidy-SomaFM git+https://github.com/Emrvb/mopidy-radionet.git
+      - TZ=${TZ:-Europe/Warsaw}
+    ports:
+      - "6600:6600"
+      - "6680:6680"
+    healthcheck:
+      test: curl -f http://localhost:6680/iris/http/get_config || exit 1
+      timeout: 5s
+      retries: 10
+    volumes:
+      - ./docker/mopidy/iris:/var/lib/mopidy/iris
+      - ./docker/mopidy/m3u:/var/lib/mopidy/m3u
+      - ./docker/mopidy/config/mopidy.conf:/config/mopidy.conf
+      - ${MUSIC_DIR:-./data/music}:/var/lib/mopidy/media
+      - ${PIPES_DIR:-./docker/pipes}:/tmp
+    command: >
+      mopidy
+      --option audio/mixer=software
+      --option audio/output="audioresample quality=1 ! audioconvert ! audio/x-raw,rate=48000,channels=2,format=S16LE ! filesink location=/tmp/snapfifo"
+    restart: unless-stopped
+
+  # --- Local Snapclient (QNAP USB Sound Card Output) ---
+  snapclient:
+    image: saiyato/snapclient
+    container_name: snapclient
+    privileged: true
+    user: "0:0"
+    network_mode: host
+    devices:
+      - /dev/snd:/dev/snd
+    command:
+      - "-h"
+      - "localhost"
+      - "--latency=500"
+      - "--player"
+      - "alsa:buffer_time=80"
+      - "--soundcard"
+      - "${SOUNDCARD_DEVICE:-sysdefault:CARD=U0x41e0x30d3}"
+    depends_on:
+      - snapserver
+    restart: unless-stopped
+
+  # --- AirPlay Receiver -> Snapserver FIFO ---
+  airplay:
+    image: mikebrady/shairport-sync:latest
+    container_name: airplay
+    network_mode: host
+    privileged: true
+    volumes:
+      - ${PIPES_DIR:-./docker/pipes}:/tmp
+    command: -o pipe --name "${AIRPLAY_NAME:-Sklep}" -- /tmp/snapfifo-airplay
+    depends_on:
+      - snapserver
+    restart: unless-stopped
+
+  # --- myMPD (Lightweight Radio / MPD Web Frontend) ---
+  mympd:
+    image: ghcr.io/jcorporation/mympd/mympd:v12.1.0
+    container_name: mympd
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      - MYMPD_HTTP_PORT=${MYMPD_HTTP_PORT:-6681}
+    volumes:
+      - ./docker/mympd/work:/var/lib/mympd
+      - ./docker/mympd/cache:/var/cache/mympd
