@@ -1,5 +1,5 @@
 services:
-  # --- Snapserver (Multi-Room Audio Distributor) ---
+  # --- Snapserver (Multi-Room Distributor) ---
   snapserver:
     image: jaedb/snapserver
     container_name: snapserver
@@ -8,10 +8,10 @@ services:
     environment:
       - TZ=${TZ:-Europe/Warsaw}
     volumes:
-      - ${PIPES_DIR:-./docker/pipes}:/tmp
-      - ./docker/snapserver/config/snapserver.conf:/etc/snapserver.conf
-      - ./docker/snapserver/config/snapserver.json:/root/.config/snapserver/server.json
-      - ./docker/snapserver/snapweb:/usr/share/snapserver/snapweb
+      - ${PIPES_DIR:-./data/pipes}:/tmp
+      - ./configs/snapserver.conf:/etc/snapserver.conf
+      - ./configs/snapserver.json:/root/.config/snapserver/server.json
+      - ./data/snapweb:/usr/share/snapserver/snapweb
     depends_on:
       mopidy:
         condition: service_healthy
@@ -39,7 +39,7 @@ services:
       - 8.8.8.8
       - 1.1.1.1
     environment:
-      - PIP_PACKAGES=Mopidy-YTMusic Mopidy-Tidal Mopidy-SoundCloud Mopidy-MusicBox-Webclient Mopidy-TuneIn Mopidy-ALSAMixer Mopidy-MPD Mopidy-SomaFM git+https://github.com/Emrvb/mopidy-radionet.git
+      - PIP_PACKAGES=Mopidy-YTMusic Mopidy-Tidal Mopidy-SoundCloud Mopidy-MusicBox-Webclient Mopidy-TuneIn Mopidy-ALSAMixer Mopidy-MPD Mopidy-SomaFM git+https://github.com/Emrvb/mopidy-radionet.git Mopidy-RadioBrowser
       - TZ=${TZ:-Europe/Warsaw}
     ports:
       - "6600:6600"
@@ -49,15 +49,15 @@ services:
       timeout: 5s
       retries: 10
     volumes:
-      - ./docker/mopidy/iris:/var/lib/mopidy/iris
-      - ./docker/mopidy/m3u:/var/lib/mopidy/m3u
-      - ./docker/mopidy/config/mopidy.conf:/config/mopidy.conf
+      - ./data/mopidy/iris:/var/lib/mopidy/iris
+      - ./data/mopidy/m3u:/var/lib/mopidy/m3u
+      - ./configs/mopidy.conf:/config/mopidy.conf
       - ${MUSIC_DIR:-./data/music}:/var/lib/mopidy/music
-      - ${PIPES_DIR:-./docker/pipes}:/tmp
+      - ${PIPES_DIR:-./data/pipes}:/tmp
     command: >
       mopidy
       --option audio/mixer=software
-      --option audio/output="audioresample quality=1 ! audioconvert ! audio/x-raw,rate=48000,channels=2,format=S16LE ! filesink location=/tmp/snapfifo"
+      --option audio/output="audioresample quality=1 ! audioconvert ! audio/x-raw,rate=44100,channels=2,format=S16LE ! filesink location=/tmp/snapfifo"
     restart: unless-stopped
 
   # --- Local Snapclient (QNAP USB Sound Card Output) ---
@@ -81,14 +81,14 @@ services:
       - snapserver
     restart: unless-stopped
 
-  # --- AirPlay Receiver -> Snapserver FIFO ---
+  # --- AirPlay Receiver -> /tmp/snapfifo-airplay ---
   airplay:
     image: mikebrady/shairport-sync:latest
     container_name: airplay
     network_mode: host
     privileged: true
     volumes:
-      - ${PIPES_DIR:-./docker/pipes}:/tmp
+      - ${PIPES_DIR:-./data/pipes}:/tmp
     command: -o pipe --name "${AIRPLAY_NAME:-Sklep}" -- /tmp/snapfifo-airplay
     depends_on:
       - snapserver
@@ -97,16 +97,17 @@ services:
   # --- Spotifyd (Spotify Connect -> /tmp/spotifyFifo) ---
   spotifyd:
     build:
-      context: ./docker/spotifyd_docker
+      context: ./spotifyd_docker
       dockerfile: Dockerfile
     container_name: spotifyd
+    privileged: true
     network_mode: host
     dns:
       - 8.8.8.8
       - 1.1.1.1
     volumes:
-      - ${PIPES_DIR:-./docker/pipes}:/tmp
-      - ./docker/spotifyd/config/spotifyd.conf:/etc/spotifyd.conf:ro
+      - ${PIPES_DIR:-./data/pipes}:/tmp
+      - ./configs/spotifyd.conf:/etc/spotifyd.conf:ro
     depends_on:
       - snapserver
     restart: always
@@ -120,5 +121,5 @@ services:
     environment:
       - MYMPD_HTTP_PORT=${MYMPD_HTTP_PORT:-6681}
     volumes:
-      - ./docker/mympd/work:/var/lib/mympd
-      - ./docker/mympd/cache:/var/cache/mympd
+      - ./data/mympd/work:/var/lib/mympd
+      - ./data/mympd/cache:/var/cache/mympd
