@@ -24,7 +24,7 @@ flowchart LR
     F_AP --> SNAP
     F_MOP --> SNAP
 
-    SNAP -->|"localhost:1704"| LOCAL["Local snapclient (saiyato/snapclient)\nUSB DAC (/dev/snd)"]
+    SNAP -->|"localhost:1704"| LOCAL["Local snapclient (saiyato/snapclient)\nstable_audio ALSA dmix -> USB DAC"]
     SNAP -->|"LAN TCP :1704"| ESP["ESP32 / ARM64 / DietPi Rooms"]
 ```
 
@@ -41,6 +41,7 @@ All configuration files live cleanly in one `./configs/` directory (matching the
 ├── docker-compose.yml
 ├── .env.example
 ├── configs/
+│   ├── asound.conf              # ALSA plug + dmix wrapper (stable_audio @ 48 kHz) for USB DAC
 │   ├── snapserver.conf          # pcm 44100:16:2, librespot 96kbps + Spotify + AirPlay + Mopidy -> Auto
 │   ├── snapserver.json
 │   ├── mopidy.conf
@@ -57,6 +58,28 @@ All configuration files live cleanly in one `./configs/` directory (matching the
 
 ---
 
+## Prerequisite: Dedicated USB DAC on QNAP
+
+QNAP NAS hardware does not provide a usable built-in ALSA output inside Container Station. **Plug a dedicated USB DAC** (for example a USB Sound Blaster) into the NAS, then point this stack to it:
+
+1. Check the USB DAC card name on QNAP over SSH:
+   ```sh
+   cat /proc/asound/cards
+   ls -la /dev/snd
+   ```
+   Example output for a USB Sound Blaster:
+   `0 [U0x41e0x30d3    ]: USB-Audio - USB Sound Blaster HD`
+   Here the card identifier inside brackets is `U0x41e0x30d3`.
+2. Set that card ID in [`configs/asound.conf`](configs/asound.conf) under `pcm.stable_audio`:
+   ```text
+   card "U0x41e0x30d3"
+   ```
+3. Keep `SOUNDCARD_DEVICE=stable_audio` in `.env`.
+   - `stable_audio` wraps the hardware DAC in **`plug` + `dmix` (`48000 Hz`, `2 ch`, `period_time 20000`, `buffer_time 500000`)**, automatically resampling Snapserver's `44100 Hz` stream up to `48000 Hz` and giving USB audio a 500 ms buffer so NAS disk/CPU activity does not cause crackles or `xrun` drops.
+   - Always keep **LF** (`\n`) line endings in `configs/asound.conf` — ALSA rejects Windows `CRLF` files.
+
+---
+
 ## Quick Start (QNAP Container Station / SSH)
 
 1. SSH into your QNAP NAS and clone inside Container Station's application folder:
@@ -66,9 +89,10 @@ All configuration files live cleanly in one `./configs/` directory (matching the
    cd Snapcast-home-audio-implementation-QNAP
    cp .env.example .env
    ```
-2. Edit `.env` (and `./configs/spotifyd.conf` if renaming Spotify Connect `device_name`):
-   - `SOUNDCARD_DEVICE` (default: `sysdefault:CARD=U0x41e0x30d3` for USB Sound Blaster)
-   - `AIRPLAY_NAME` (default: `Sklep`)
+2. Check/edit `.env` and configs if needed:
+   - `configs/asound.conf` (`card "..."` matching `cat /proc/asound/cards`, default `U0x41e0x30d3`)
+   - `SOUNDCARD_DEVICE` in `.env` (default: `stable_audio`)
+   - `AIRPLAY_NAME` (default: `Sklep`) and `configs/spotifyd.conf` (`device_name`)
    - `MUSIC_DIR` (optional QNAP media share, e.g. `/share/Multimedia/Music`)
 3. Build `spotifyd` and launch the stack:
    ```sh
@@ -79,19 +103,19 @@ All configuration files live cleanly in one `./configs/` directory (matching the
 
 ---
 
-## Finding Your QNAP USB Sound Card
+## Verifying ALSA & Snapclient Inside the Container
 
-Verify QNAP detects your USB DAC under `/dev/snd`:
+Verify that `snapclient` sees your USB card and the `stable_audio` PCM alias from `/etc/asound.conf`:
 
 ```sh
-ls -la /dev/snd
 docker exec snapclient snapclient -l
+docker logs -n 50 snapclient
 ```
 
-Put the matching `sysdefault:CARD=...` (or `hw:CARD=...,DEV=0`) entry in `.env` (`SOUNDCARD_DEVICE`), then recreate `snapclient`:
+If you change `configs/asound.conf` or `SOUNDCARD_DEVICE` in `.env`, recreate `snapclient`:
 
 ```sh
-docker compose up -d snapclient
+docker compose up -d --force-recreate snapclient
 ```
 
 ---

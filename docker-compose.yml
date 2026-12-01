@@ -69,6 +69,8 @@ services:
     network_mode: host
     devices:
       - /dev/snd:/dev/snd
+    volumes:
+      - ./configs/asound.conf:/etc/asound.conf:ro
     command:
       - "-h"
       - "localhost"
@@ -76,7 +78,7 @@ services:
       - "--player"
       - "alsa:buffer_time=80"
       - "--soundcard"
-      - "${SOUNDCARD_DEVICE:-sysdefault:CARD=U0x41e0x30d3}"
+      - "${SOUNDCARD_DEVICE:-stable_audio}"
     depends_on:
       - snapserver
     restart: unless-stopped
